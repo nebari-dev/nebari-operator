@@ -35,6 +35,12 @@ const (
 	// DefaultTLSSecretName is the wildcard certificate used by the gateway
 	// This corresponds to the nebari-gateway-tls secret created by cert-manager
 	DefaultTLSSecretName = "nebari-gateway-tls"
+
+	// SharedHTTPSListenerName is the SectionName of the shared HTTPS listener on
+	// the public Gateway. Cross-repo convention with nebari-infrastructure-core,
+	// which creates this listener; the TLS reconciler reads its port from it so
+	// per-app listeners follow the infrastructure-configured HTTPS port.
+	SharedHTTPSListenerName = "https"
 )
 
 // Resource naming suffixes

@@ -1471,3 +1471,122 @@ func TestIsCertificateReady(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveListenerPort(t *testing.T) {
+	httpsListener := func(name string, port int32) gatewayv1.Listener {
+		return gatewayv1.Listener{
+			Name:     gatewayv1.SectionName(name),
+			Port:     gatewayv1.PortNumber(port),
+			Protocol: gatewayv1.HTTPSProtocolType,
+		}
+	}
+	httpListener := func(name string, port int32) gatewayv1.Listener {
+		return gatewayv1.Listener{
+			Name:     gatewayv1.SectionName(name),
+			Port:     gatewayv1.PortNumber(port),
+			Protocol: gatewayv1.HTTPProtocolType,
+		}
+	}
+
+	tests := []struct {
+		name     string
+		gateway  *gatewayv1.Gateway
+		wantPort int32
+	}{
+		{
+			name:     "shared https listener port is inherited",
+			gateway:  newGateway(constants.PublicGatewayName, httpListener("http", 9080), httpsListener("https", 9443)),
+			wantPort: 9443,
+		},
+		{
+			name:     "default https port 443 is inherited unchanged",
+			gateway:  newGateway(constants.PublicGatewayName, httpListener("http", 80), httpsListener("https", 443)),
+			wantPort: 443,
+		},
+		{
+			name:     "no https listener falls back to 443",
+			gateway:  newGateway(constants.PublicGatewayName, httpListener("http", 80)),
+			wantPort: 443,
+		},
+		{
+			name:     "empty listener list falls back to 443",
+			gateway:  newGateway(constants.PublicGatewayName),
+			wantPort: 443,
+		},
+		{
+			name:     "listener named https but HTTP protocol is ignored",
+			gateway:  newGateway(constants.PublicGatewayName, httpListener("https", 80)),
+			wantPort: 443,
+		},
+		{
+			name:     "https-protocol listener with a different name is ignored",
+			gateway:  newGateway(constants.PublicGatewayName, httpsListener("other-https", 8443)),
+			wantPort: 443,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := resolveListenerPort(tt.gateway); got != tt.wantPort {
+				t.Errorf("resolveListenerPort() = %d, want %d", got, tt.wantPort)
+			}
+		})
+	}
+}
+
+func TestReconcileGatewayListenerFollowsSharedHTTPSPort(t *testing.T) {
+	scheme := newScheme()
+
+	nebariApp := &appsv1.NebariApp{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "landing",
+			Namespace: "nebari-system",
+		},
+		Spec: appsv1.NebariAppSpec{
+			Hostname: "example.com",
+			Service:  appsv1.ServiceReference{Name: "landing-svc", Port: 8080},
+			Routing:  &appsv1.RoutingConfig{TLS: &appsv1.RoutingTLSConfig{Enabled: boolPtr(true)}},
+		},
+	}
+
+	gateway := newGateway(constants.PublicGatewayName,
+		gatewayv1.Listener{Name: "http", Port: 9080, Protocol: gatewayv1.HTTPProtocolType},
+		gatewayv1.Listener{Name: "https", Port: 9443, Protocol: gatewayv1.HTTPSProtocolType},
+	)
+
+	fakeClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(nebariApp, gateway).Build()
+	reconciler := &TLSReconciler{
+		Client:   fakeClient,
+		Scheme:   scheme,
+		Recorder: record.NewFakeRecorder(10),
+	}
+
+	if err := reconciler.reconcileGatewayListener(context.Background(), nebariApp, "landing-tls"); err != nil {
+		t.Fatalf("reconcileGatewayListener() returned error: %v", err)
+	}
+
+	updated := &gatewayv1.Gateway{}
+	if err := fakeClient.Get(context.Background(), types.NamespacedName{
+		Name:      constants.PublicGatewayName,
+		Namespace: constants.GatewayNamespace,
+	}, updated); err != nil {
+		t.Fatalf("failed to get Gateway: %v", err)
+	}
+
+	listenerName := naming.ListenerName(nebariApp)
+	var perApp *gatewayv1.Listener
+	for i := range updated.Spec.Listeners {
+		if updated.Spec.Listeners[i].Name == gatewayv1.SectionName(listenerName) {
+			perApp = &updated.Spec.Listeners[i]
+		}
+	}
+	if perApp == nil {
+		t.Fatalf("per-app listener %q not found on Gateway; listeners: %+v", listenerName, updated.Spec.Listeners)
+	}
+	if perApp.Port != 9443 {
+		t.Errorf("per-app listener port = %d, want 9443 (shared https listener port)", perApp.Port)
+	}
+	if len(updated.Spec.Listeners) != 3 {
+		t.Errorf("expected 3 listeners (http, https, per-app), got %d", len(updated.Spec.Listeners))
+	}
+}

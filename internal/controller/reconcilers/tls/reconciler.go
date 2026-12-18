@@ -308,14 +308,57 @@ func (r *TLSReconciler) reconcileCertificate(ctx context.Context, nebariApp *app
 	return nil
 }
 
+// defaultPerAppListenerPort is the per-app HTTPS listener port used when the
+// Gateway has no shared HTTPS listener to inherit from.
+const defaultPerAppListenerPort = gatewayv1.PortNumber(443)
+
+// resolveListenerPort returns the port of the shared HTTPS listener on the
+// Gateway, so per-app listeners follow the HTTPS port configured by the
+// infrastructure layer (nebari-infrastructure-core's https_port). Falls back
+// to 443 when no listener named constants.SharedHTTPSListenerName exists.
+//
+// Sharing the port is safe per Gateway API hostname precedence: exact hostname
+// matches are processed before wildcard matches, which are processed before
+// empty-hostname (fallback) matches. The per-app listener carries an exact
+// hostname, so it outranks the shared listener's empty-hostname fallback for
+// its own name.
+func resolveListenerPort(gateway *gatewayv1.Gateway) gatewayv1.PortNumber {
+	for _, l := range gateway.Spec.Listeners {
+		if l.Name == gatewayv1.SectionName(constants.SharedHTTPSListenerName) &&
+			l.Protocol == gatewayv1.HTTPSProtocolType {
+			return l.Port
+		}
+	}
+	return defaultPerAppListenerPort
+}
+
 // reconcileGatewayListener adds or updates a per-app HTTPS listener on the shared Gateway.
 // It uses a Get→upsert-in-slice→Update pattern so that concurrent reconcilers operating
 // on the same Gateway each own exactly one named listener without rewriting the whole spec.
+// The listener port is inherited from the Gateway's shared HTTPS listener (see
+// resolveListenerPort); a manual reconcile is required to pick up a port change.
 func (r *TLSReconciler) reconcileGatewayListener(ctx context.Context, nebariApp *appsv1.NebariApp, secretName string) error {
 	logger := log.FromContext(ctx)
 
 	gatewayName := naming.GatewayName(nebariApp)
 	listenerName := naming.ListenerName(nebariApp)
+
+	// Get the existing Gateway first: the per-app listener port is read from its
+	// shared HTTPS listener. We refuse to create a bare Gateway here —
+	// the Gateway must already exist and be managed by the infrastructure layer.
+	gateway := &gatewayv1.Gateway{}
+	if err := r.Client.Get(ctx, types.NamespacedName{
+		Name:      gatewayName,
+		Namespace: constants.GatewayNamespace,
+	}, gateway); err != nil {
+		if apierrors.IsNotFound(err) {
+			return fmt.Errorf("gateway %s not found in namespace %s", gatewayName, constants.GatewayNamespace)
+		}
+		return fmt.Errorf("failed to get Gateway: %w", err)
+	}
+
+	port := resolveListenerPort(gateway)
+
 	hostname := gatewayv1.Hostname(nebariApp.Spec.Hostname)
 	tlsMode := gatewayv1.TLSModeTerminate
 	fromSelector := gatewayv1.NamespacesFromSelector
@@ -324,7 +367,7 @@ func (r *TLSReconciler) reconcileGatewayListener(ctx context.Context, nebariApp 
 	listener := gatewayv1.Listener{
 		Name:     gatewayv1.SectionName(listenerName),
 		Hostname: &hostname,
-		Port:     443,
+		Port:     port,
 		Protocol: gatewayv1.HTTPSProtocolType,
 		TLS: &gatewayv1.ListenerTLSConfig{
 			Mode: &tlsMode,
@@ -346,19 +389,6 @@ func (r *TLSReconciler) reconcileGatewayListener(ctx context.Context, nebariApp 
 				},
 			},
 		},
-	}
-
-	// Get the existing Gateway. We refuse to create a bare Gateway here —
-	// the Gateway must already exist and be managed by the infrastructure layer.
-	gateway := &gatewayv1.Gateway{}
-	if err := r.Client.Get(ctx, types.NamespacedName{
-		Name:      gatewayName,
-		Namespace: constants.GatewayNamespace,
-	}, gateway); err != nil {
-		if apierrors.IsNotFound(err) {
-			return fmt.Errorf("gateway %s not found in namespace %s", gatewayName, constants.GatewayNamespace)
-		}
-		return fmt.Errorf("failed to get Gateway: %w", err)
 	}
 
 	// Upsert the listener: replace in-place if a listener with the same name
@@ -388,7 +418,7 @@ func (r *TLSReconciler) reconcileGatewayListener(ctx context.Context, nebariApp 
 		return fmt.Errorf("failed to update Gateway listener: %w", err)
 	}
 
-	logger.Info("Applied Gateway listener", "listener", listenerName, "gateway", gatewayName)
+	logger.Info("Applied Gateway listener", "listener", listenerName, "gateway", gatewayName, "port", int32(port))
 	r.Recorder.Event(nebariApp, corev1.EventTypeNormal, appsv1.EventReasonGatewayListenerAdded,
 		fmt.Sprintf("Applied HTTPS listener %s to Gateway %s", listenerName, gatewayName))
 
