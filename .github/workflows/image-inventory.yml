@@ -1,0 +1,71 @@
+# Draft-PR inventory producer for nebari-operator (Phase 4 MVP, Package C).
+# Tracked by nebari-dev/nebari-infrastructure-core#852.
+# Writes inventory.json (schemaVersion "1.0") as a local run artifact named
+# `nebari-image-inventory` for nebari-dev/image-security to pull.
+name: Image Inventory (Draft MVP)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Pinned to full commit SHAs (verified against the GitHub API on 2026-12-21).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Extract base images from Dockerfiles
+        run: |
+          python3 - <<'PY'
+          import json
+          import re
+          from collections import defaultdict
+          from pathlib import Path
+
+          from_re = re.compile(r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?", re.I)
+          locations_by_ref = defaultdict(list)
+
+          for df in ("Dockerfile", "Dockerfile.goreleaser"):
+              path = Path(df)
+              if not path.is_file():
+                  continue
+              stages = set()
+              for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                  m = from_re.match(line)
+                  if not m:
+                      continue
+                  ref, stage = m.group(1), m.group(2)
+                  if stage:
+                      stages.add(stage.lower())
+                  # Skip scratch and references to earlier build stages in the same Dockerfile.
+                  if ref.lower() == "scratch" or ref.lower() in stages:
+                      continue
+                  loc = {"kind": "dockerfile", "path": f"{df}:{lineno}"}
+                  if stage:
+                      loc["stage"] = stage
+                  locations_by_ref[ref].append(loc)
+
+          inventory = {
+              "schemaVersion": "1.0",
+              "images": [
+                  {"reference": ref, "locations": locs}
+                  for ref, locs in locations_by_ref.items()
+              ],
+          }
+          Path("inventory.json").write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
+          print(Path("inventory.json").read_text(encoding="utf-8"))
+          PY
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nebari-image-inventory
+          path: inventory.json
+          retention-days: 7
+          if-no-files-found: error
