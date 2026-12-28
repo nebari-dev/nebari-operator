@@ -687,6 +687,25 @@ Sort order within a category. Lower number = higher in the list.
 
 Override the default URL derived from the hostname. Use when the service URL differs from `https://<hostname>`.
 
+#### landingPage.version
+
+**Type:** `string` (optional)
+
+Service version shown in the landing page details drawer. When unset, the landing page falls back to the `app.kubernetes.io/version` label on the NebariApp.
+
+**Validation:**
+- Maximum length: 64 characters
+
+#### landingPage.docsUrl
+
+**Type:** `string` (optional)
+
+Link to the service's documentation, shown in the landing page details drawer.
+
+**Validation:**
+- Must be an absolute `http://` or `https://` URL
+- Maximum length: 2048 characters
+
 #### landingPage.healthCheck
 
 **Type:** `object` (optional)

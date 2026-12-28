@@ -52,3 +52,52 @@ func TestBuildServiceDiscoveryStatus_RequiredGroups(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildServiceDiscoveryStatus_VersionAndDocsURL(t *testing.T) {
+	tests := []struct {
+		name        string
+		landingPage *appsv1.LandingPageConfig
+		wantVersion string
+		wantDocsURL string
+	}{
+		{
+			name:        "both set are copied to status",
+			landingPage: &appsv1.LandingPageConfig{Enabled: true, Version: "v2.13.0", DocsURL: "https://argo-cd.readthedocs.io"},
+			wantVersion: "v2.13.0",
+			wantDocsURL: "https://argo-cd.readthedocs.io",
+		},
+		{
+			name:        "version only",
+			landingPage: &appsv1.LandingPageConfig{Enabled: true, Version: "1.0.0"},
+			wantVersion: "1.0.0",
+		},
+		{
+			name:        "docsUrl only",
+			landingPage: &appsv1.LandingPageConfig{Enabled: true, DocsURL: "http://docs.example.com/app"},
+			wantDocsURL: "http://docs.example.com/app",
+		},
+		{
+			name:        "unset stays empty",
+			landingPage: &appsv1.LandingPageConfig{Enabled: true},
+		},
+		{
+			name:        "landing page disabled publishes neither",
+			landingPage: &appsv1.LandingPageConfig{Enabled: false, Version: "v2.13.0", DocsURL: "https://argo-cd.readthedocs.io"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			app := &appsv1.NebariApp{Spec: appsv1.NebariAppSpec{
+				Hostname:    "a.example.com",
+				LandingPage: tt.landingPage,
+			}}
+			got := buildServiceDiscoveryStatus(app)
+			if got.Version != tt.wantVersion {
+				t.Errorf("Version = %q, want %q", got.Version, tt.wantVersion)
+			}
+			if got.DocsURL != tt.wantDocsURL {
+				t.Errorf("DocsURL = %q, want %q", got.DocsURL, tt.wantDocsURL)
+			}
+		})
+	}
+}
