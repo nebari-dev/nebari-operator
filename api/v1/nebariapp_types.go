@@ -513,6 +513,18 @@ type LandingPageConfig struct {
 	// +optional
 	ExternalUrl string `json:"externalUrl,omitempty"`
 
+	// Version is the service version shown in the landing page details drawer.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	Version string `json:"version,omitempty"`
+
+	// DocsURL links to the service's documentation. Must be an absolute
+	// http(s) URL.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https?://`
+	// +optional
+	DocsURL string `json:"docsUrl,omitempty"`
+
 	// HealthCheck configures health status monitoring for this service.
 	// +optional
 	HealthCheck *HealthCheckConfig `json:"healthCheck,omitempty"`
@@ -598,6 +610,18 @@ type ServiceDiscoveryStatus struct {
 	// Visibility controls who can see this service (public/private).
 	// +optional
 	Visibility string `json:"visibility,omitempty"`
+
+	// Version is the service version, copied from spec.landingPage.version.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	Version string `json:"version,omitempty"`
+
+	// DocsURL links to the service's documentation, copied from
+	// spec.landingPage.docsUrl.
+	// +kubebuilder:validation:MaxLength=2048
+	// +kubebuilder:validation:Pattern=`^https?://`
+	// +optional
+	DocsURL string `json:"docsUrl,omitempty"`
 
 	// RequiredGroups lists groups required when visibility is "private".
 	// +optional

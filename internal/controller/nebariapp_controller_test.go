@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"strings"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -252,5 +253,84 @@ var _ = Describe("NebariApp Controller", func() {
 			By("Cleaning up the test resource")
 			Expect(k8sClient.Delete(ctx, appWithRouting)).To(Succeed())
 		})
+
+		It("should copy landing page version and docsUrl into status.serviceDiscovery", func() {
+			By("Creating a NebariApp with a landing page version and docs link")
+			name := types.NamespacedName{Name: "test-landing-details", Namespace: "default"}
+			app := &reconcilersv1.NebariApp{
+				ObjectMeta: metav1.ObjectMeta{Name: name.Name, Namespace: name.Namespace},
+				Spec: reconcilersv1.NebariAppSpec{
+					Hostname: "test-landing-details.nebari.local",
+					Service:  reconcilersv1.ServiceReference{Name: "test-service", Port: 8080},
+					LandingPage: &reconcilersv1.LandingPageConfig{
+						Enabled:     true,
+						DisplayName: "Argo CD",
+						Version:     "v2.13.0",
+						DocsURL:     "https://argo-cd.readthedocs.io",
+					},
+				},
+			}
+			Expect(k8sClient.Create(ctx, app)).To(Succeed())
+			DeferCleanup(func() {
+				Expect(k8sClient.Delete(ctx, app)).To(Succeed())
+			})
+
+			By("Reconciling the resource")
+			fakeRecorder := record.NewFakeRecorder(10)
+			controllerReconciler := &NebariAppReconciler{
+				Client:   k8sClient,
+				Scheme:   k8sClient.Scheme(),
+				Recorder: fakeRecorder,
+				CoreReconciler: &core.CoreReconciler{
+					Client:   k8sClient,
+					Scheme:   k8sClient.Scheme(),
+					Recorder: fakeRecorder,
+				},
+				RoutingReconciler: &routing.RoutingReconciler{
+					Client:   k8sClient,
+					Scheme:   k8sClient.Scheme(),
+					Recorder: fakeRecorder,
+				},
+				AuthReconciler: &auth.AuthReconciler{
+					Client:    k8sClient,
+					Scheme:    k8sClient.Scheme(),
+					Recorder:  fakeRecorder,
+					Providers: nil,
+				},
+			}
+			_, err := controllerReconciler.Reconcile(ctx, reconcile.Request{NamespacedName: name})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Reading the fields back from status")
+			updatedApp := &reconcilersv1.NebariApp{}
+			Expect(k8sClient.Get(ctx, name, updatedApp)).To(Succeed())
+			Expect(updatedApp.Status.ServiceDiscovery).NotTo(BeNil())
+			Expect(updatedApp.Status.ServiceDiscovery.Enabled).To(BeTrue())
+			Expect(updatedApp.Status.ServiceDiscovery.Version).To(Equal("v2.13.0"))
+			Expect(updatedApp.Status.ServiceDiscovery.DocsURL).To(Equal("https://argo-cd.readthedocs.io"))
+		})
+
+		DescribeTable("should reject invalid landing page version and docsUrl values",
+			func(version, docsURL string) {
+				app := &reconcilersv1.NebariApp{
+					ObjectMeta: metav1.ObjectMeta{Name: "test-landing-invalid", Namespace: "default"},
+					Spec: reconcilersv1.NebariAppSpec{
+						Hostname: "test-landing-invalid.nebari.local",
+						Service:  reconcilersv1.ServiceReference{Name: "test-service", Port: 8080},
+						LandingPage: &reconcilersv1.LandingPageConfig{
+							Enabled: true,
+							Version: version,
+							DocsURL: docsURL,
+						},
+					},
+				}
+				err := k8sClient.Create(ctx, app)
+				Expect(errors.IsInvalid(err)).To(BeTrue(), "expected an Invalid error, got %v", err)
+			},
+			Entry("version over 64 characters", strings.Repeat("v", 65), ""),
+			Entry("docsUrl that is not http(s)", "", "javascript:alert(1)"),
+			Entry("docsUrl that is relative", "", "/docs"),
+			Entry("docsUrl over 2048 characters", "", "https://example.com/"+strings.Repeat("a", 2048)),
+		)
 	})
 })

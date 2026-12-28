@@ -319,6 +319,8 @@ func buildServiceDiscoveryStatus(app *appsv1.NebariApp) *appsv1.ServiceDiscovery
 		IconDark:       lp.IconDark,
 		Category:       lp.Category,
 		Priority:       priority,
+		Version:        lp.Version,
+		DocsURL:        lp.DocsURL,
 		Visibility:     visibility,
 		RequiredGroups: requiredGroups,
 	}

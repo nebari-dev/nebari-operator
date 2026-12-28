@@ -184,6 +184,8 @@ _Appears in:_
 | `category` _string_ | Category groups related services together on the landing page.<br />Common categories: Development, Monitoring, Platform, Data Science |  | Optional: \{\} <br /> |
 | `priority` _integer_ | Priority determines sort order within a category (lower number = higher priority).<br />Services are displayed in ascending priority order within each category. | 100 | Maximum: 1000 <br />Minimum: 0 <br />Optional: \{\} <br /> |
 | `externalUrl` _string_ | ExternalUrl overrides the default URL derived from the hostname.<br />Use this when the service URL differs from https://<hostname> |  | Optional: \{\} <br /> |
+| `version` _string_ | Version is the service version shown in the landing page details drawer. |  | MaxLength: 64 <br />Optional: \{\} <br /> |
+| `docsUrl` _string_ | DocsURL links to the service's documentation. Must be an absolute<br />http(s) URL. |  | MaxLength: 2048 <br />Pattern: `^https?://` <br />Optional: \{\} <br /> |
 | `healthCheck` _[HealthCheckConfig](#healthcheckconfig)_ | HealthCheck configures health status monitoring for this service. |  | Optional: \{\} <br /> |
 
 
@@ -372,6 +374,8 @@ _Appears in:_
 | `category` _string_ | Category groups related services on the landing page. |  | Optional: \{\} <br /> |
 | `priority` _integer_ | Priority controls sort order within a category (lower = higher priority). |  | Maximum: 1000 <br />Minimum: 0 <br />Optional: \{\} <br /> |
 | `visibility` _string_ | Visibility controls who can see this service (public/private). |  | Optional: \{\} <br /> |
+| `version` _string_ | Version is the service version, copied from spec.landingPage.version. |  | MaxLength: 64 <br />Optional: \{\} <br /> |
+| `docsUrl` _string_ | DocsURL links to the service's documentation, copied from<br />spec.landingPage.docsUrl. |  | MaxLength: 2048 <br />Pattern: `^https?://` <br />Optional: \{\} <br /> |
 | `requiredGroups` _string array_ | RequiredGroups lists groups required when visibility is "private". |  | Optional: \{\} <br /> |
 
 
